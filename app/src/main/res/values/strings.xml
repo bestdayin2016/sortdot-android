@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">SORT.</string>
+    <string name="notification_channel_name">Download Watcher</string>
+    <string name="notification_channel_desc">Monitors Downloads folder and sorts incoming files</string>
+</resources>
