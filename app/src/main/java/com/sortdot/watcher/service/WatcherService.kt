@@ -35,7 +35,7 @@ class WatcherService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pendingJobs = ConcurrentHashMap<String, Job>()
-    private var fileObserver: FileObserver? = null
+    private val observers = ConcurrentHashMap<String, FileObserver>()
     private lateinit var repository: SortRepository
 
     override fun onCreate() {
@@ -81,8 +81,7 @@ class WatcherService : Service() {
     }
 
     override fun onDestroy() {
-        fileObserver?.stopWatching()
-        fileObserver = null
+        stopAllObservers()
         pendingJobs.values.forEach { it.cancel() }
         pendingJobs.clear()
         repository.setWatcherRunning(false)
@@ -105,46 +104,103 @@ class WatcherService : Service() {
         }
     }
 
+    private fun stopAllObservers() {
+        observers.values.forEach { it.stopWatching() }
+        observers.clear()
+    }
+
     private fun startObservingDownloads() {
-        fileObserver?.stopWatching()
+        stopAllObservers()
         val downloadsDir = StoragePermissionHelper.getDownloadsDirectory()
         if (!downloadsDir.exists()) {
             downloadsDir.mkdirs()
         }
+        observeDirectoryTree(downloadsDir, downloadsDir)
+    }
+
+    private fun observeDirectoryTree(dir: File, downloadsDir: File) {
+        val rootPath = downloadsDir.canonicalPath
+        dir.walkTopDown()
+            .onEnter { subDir ->
+                val canonical = subDir.canonicalPath
+                if (canonical == rootPath) {
+                    true
+                } else {
+                    !subDir.name.startsWith(".") && !FileSorter.isCategoryFolder(subDir, downloadsDir)
+                }
+            }
+            .forEach { entry ->
+                if (entry.isDirectory) {
+                    attachObserver(entry, downloadsDir)
+                }
+            }
+    }
+
+    private fun attachObserver(dir: File, downloadsDir: File) {
+        val key = dir.canonicalPath
+        if (observers.containsKey(key)) return
 
         val eventMask = FileObserver.CLOSE_WRITE or
             FileObserver.MOVED_TO or
-            FileObserver.CREATE
+            FileObserver.CREATE or
+            FileObserver.DELETE_SELF
 
         val observer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            object : FileObserver(downloadsDir, eventMask) {
+            object : FileObserver(dir, eventMask) {
                 override fun onEvent(event: Int, path: String?) {
-                    handleFileEvent(downloadsDir, path)
+                    if (event and FileObserver.DELETE_SELF != 0) {
+                        observers.remove(key)?.stopWatching()
+                        return
+                    }
+                    handleFileEvent(dir, downloadsDir, path)
                 }
             }
         } else {
             @Suppress("DEPRECATION")
-            object : FileObserver(downloadsDir.absolutePath, eventMask) {
+            object : FileObserver(dir.absolutePath, eventMask) {
                 override fun onEvent(event: Int, path: String?) {
-                    handleFileEvent(downloadsDir, path)
+                    if (event and FileObserver.DELETE_SELF != 0) {
+                        observers.remove(key)?.stopWatching()
+                        return
+                    }
+                    handleFileEvent(dir, downloadsDir, path)
                 }
             }
         }
 
         observer.startWatching()
-        fileObserver = observer
+        observers[key] = observer
     }
 
-    private fun handleFileEvent(downloadsDir: File, relativePath: String?) {
-        if (relativePath.isNullOrBlank()) return
-        if (FileCategory.isTempOrHidden(relativePath)) return
+    private fun handleFileEvent(watchedDir: File, downloadsDir: File, relativeName: String?) {
+        if (relativeName.isNullOrBlank()) return
+        if (FileCategory.isTempOrHidden(relativeName)) return
 
-        val targetFile = File(downloadsDir, relativePath)
-        // Cancel any previous debounce job for the same filename
-        pendingJobs[relativePath]?.cancel()
+        val targetFile = File(watchedDir, relativeName)
+        if (targetFile.isDirectory) {
+            if (!FileSorter.isCategoryFolder(targetFile, downloadsDir) &&
+                !FileSorter.isInsideCategoryFolder(targetFile, downloadsDir)
+            ) {
+                observeDirectoryTree(targetFile, downloadsDir)
+                serviceScope.launch {
+                    delay(SETTLE_DELAY_MS)
+                    val moved = FileSorter.sortAllExisting(
+                        downloadsDir = downloadsDir,
+                        enabledCategories = repository.enabledCategories.value
+                    )
+                    if (moved.isNotEmpty()) {
+                        moved.forEach { repository.recordSortEvent(it.event) }
+                        updateNotification()
+                    }
+                }
+            }
+            return
+        }
+
+        val jobKey = targetFile.absolutePath
+        pendingJobs[jobKey]?.cancel()
 
         val job = serviceScope.launch {
-            // Wait for download managers / browsers to finish flushing & renaming
             delay(SETTLE_DELAY_MS)
             if (!targetFile.exists() || !targetFile.isFile) return@launch
 
@@ -154,7 +210,6 @@ class WatcherService : Service() {
 
             val stableSize = targetFile.length()
             if (initialSize != stableSize || stableSize == 0L) {
-                // Still writing; wait a bit longer
                 delay(SETTLE_DELAY_MS)
             }
 
@@ -168,9 +223,9 @@ class WatcherService : Service() {
                 repository.recordSortEvent(result.event)
                 updateNotification()
             }
-            pendingJobs.remove(relativePath)
+            pendingJobs.remove(jobKey)
         }
-        pendingJobs[relativePath] = job
+        pendingJobs[jobKey] = job
     }
 
     private fun sortExistingDownloads() {

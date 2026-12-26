@@ -81,4 +81,32 @@ class FileSorterTest {
         assertTrue(File(downloads, "notes.txt").exists())
         assertFalse(File(downloads, "Documents/notes.txt").exists())
     }
+
+    @Test
+    fun `sorts nested subfolders while skipping category folders`() {
+        val downloads = tempFolder.newFolder("Download3")
+        val telegramNested = File(downloads, "Telegram/nested").apply { mkdirs() }
+        val shot = File(telegramNested, "shot.jpg").apply { writeText("img") }
+        val bin = File(downloads, "Browser/data.bin").apply {
+            parentFile?.mkdirs()
+            writeText("bin")
+        }
+        val alreadySorted = File(downloads, "Images/keep.png").apply {
+            parentFile?.mkdirs()
+            writeText("keep")
+        }
+
+        val moved = FileSorter.sortAllExisting(downloads, FileCategory.entries.toSet())
+        assertEquals(2, moved.size)
+        assertTrue(File(downloads, "Images/shot.jpg").exists())
+        assertTrue(File(downloads, "Miscellaneous/data.bin").exists())
+        assertTrue(alreadySorted.exists())
+        assertFalse(shot.exists())
+        assertFalse(bin.exists())
+
+        // Undo restores back to original nested subfolder
+        val shotEvent = moved.first { it.event.fileName == "shot.jpg" }.event
+        assertTrue(FileSorter.undoSort(shotEvent))
+        assertTrue(File(telegramNested, "shot.jpg").exists())
+    }
 }

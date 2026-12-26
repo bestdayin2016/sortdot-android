@@ -15,6 +15,34 @@ sealed class SortResult {
 
 object FileSorter {
 
+    private val categoryFolderNames: Set<String> =
+        FileCategory.entries.map { it.folderName.lowercase() }.toSet()
+
+    fun isCategoryFolder(dir: File, downloadsDir: File): Boolean {
+        val parent = dir.parentFile ?: return false
+        return parent.canonicalPath == downloadsDir.canonicalPath &&
+            dir.name.lowercase() in categoryFolderNames
+    }
+
+    fun isInsideCategoryFolder(file: File, downloadsDir: File): Boolean {
+        val rootPath = downloadsDir.canonicalPath
+        val filePath = file.canonicalPath
+        if (!filePath.startsWith(rootPath + File.separator)) return false
+        val relative = filePath.removePrefix(rootPath + File.separator)
+        val firstSegment = relative.substringBefore(File.separatorChar)
+        // If there is no separator, the file is directly in Downloads root (not inside a subfolder)
+        if (firstSegment == relative) return false
+        return firstSegment.lowercase() in categoryFolderNames
+    }
+
+    private fun hasHiddenPathSegment(file: File, downloadsDir: File): Boolean {
+        val rootPath = downloadsDir.canonicalPath
+        val filePath = file.canonicalPath
+        if (!filePath.startsWith(rootPath + File.separator)) return true
+        val relative = filePath.removePrefix(rootPath + File.separator)
+        return relative.split(File.separatorChar).any { it.startsWith(".") }
+    }
+
     fun classify(file: File, enabledCategories: Set<FileCategory>): FileCategory? {
         if (!file.exists() || !file.isFile) return null
         val category = FileCategory.fromFileName(file.name) ?: return null
@@ -48,10 +76,16 @@ object FileSorter {
             return SortResult.Skipped("Temporary or hidden file ignored")
         }
 
-        // Only sort files directly inside downloadsDir
-        val parent = file.parentFile
-        if (parent == null || parent.canonicalPath != downloadsDir.canonicalPath) {
-            return SortResult.Skipped("Not in root Downloads directory")
+        val rootPath = downloadsDir.canonicalPath
+        val filePath = file.canonicalPath
+        if (!filePath.startsWith(rootPath + File.separator)) {
+            return SortResult.Skipped("Outside Downloads directory")
+        }
+        if (hasHiddenPathSegment(file, downloadsDir)) {
+            return SortResult.Skipped("Inside hidden directory")
+        }
+        if (isInsideCategoryFolder(file, downloadsDir)) {
+            return SortResult.Skipped("Already inside a category folder")
         }
 
         val category = classify(file, enabledCategories)
@@ -102,16 +136,24 @@ object FileSorter {
         enabledCategories: Set<FileCategory>
     ): List<SortResult.Moved> {
         if (!downloadsDir.exists() || !downloadsDir.isDirectory) return emptyList()
-        val files = downloadsDir.listFiles() ?: return emptyList()
         val moved = mutableListOf<SortResult.Moved>()
-        for (file in files) {
-            if (file.isFile) {
-                val result = sortFile(file, downloadsDir, enabledCategories)
-                if (result is SortResult.Moved) {
-                    moved.add(result)
+        val rootPath = downloadsDir.canonicalPath
+        downloadsDir.walkTopDown()
+            .onEnter { dir ->
+                if (dir.canonicalPath == rootPath) {
+                    true
+                } else {
+                    !dir.name.startsWith(".") && !isCategoryFolder(dir, downloadsDir)
                 }
             }
-        }
+            .forEach { file ->
+                if (file.isFile) {
+                    val result = sortFile(file, downloadsDir, enabledCategories)
+                    if (result is SortResult.Moved) {
+                        moved.add(result)
+                    }
+                }
+            }
         return moved
     }
 
@@ -120,10 +162,10 @@ object FileSorter {
         if (!movedFile.exists() || !movedFile.isFile) return false
 
         val originalFile = File(event.sourcePath)
-        val downloadsDir = originalFile.parentFile ?: return false
-        if (!downloadsDir.exists()) return false
+        val originalDir = originalFile.parentFile ?: return false
+        if (!originalDir.exists() && !originalDir.mkdirs()) return false
 
-        val restoreTarget = resolveUniqueDestination(downloadsDir, originalFile.name)
+        val restoreTarget = resolveUniqueDestination(originalDir, originalFile.name)
         return try {
             Files.move(
                 movedFile.toPath(),

@@ -1,8 +1,17 @@
 package com.sortdot.watcher.ui.components
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -12,6 +21,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.sortdot.watcher.model.FileCategory
@@ -200,42 +210,68 @@ fun NothingPowerRingIcon(
     size: Dp = 64.dp,
     modifier: Modifier = Modifier
 ) {
-    Canvas(modifier = modifier.size(size)) {
-        val center = Offset(this.size.width / 2f, this.size.height / 2f)
-        val outerR = this.size.minDimension * 0.44f
-        val dotCount = 16
-        val dotRadius = 1.7.dp.toPx()
+    val rotation = if (isActive) {
+        val transition = rememberInfiniteTransition(label = "power_ring_spin")
+        val angle by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 5500, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "power_ring_angle"
+        )
+        angle
+    } else {
+        0f
+    }
 
-        for (i in 0 until dotCount) {
-            val angle = (2.0 * Math.PI * i / dotCount) - Math.PI / 2.0
-            val x = center.x + (outerR * cos(angle)).toFloat()
-            val y = center.y + (outerR * sin(angle)).toFloat()
-            val color = if (isActive) {
-                if (i % 2 == 0) NothingColors.Red else NothingColors.White
-            } else {
-                NothingColors.Dim
+    Box(modifier = modifier.size(size)) {
+        // Rotating outer 16-dot ring
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { rotationZ = rotation }
+        ) {
+            val center = Offset(this.size.width / 2f, this.size.height / 2f)
+            val outerR = this.size.minDimension * 0.44f
+            val dotCount = 16
+            val dotRadius = 1.7.dp.toPx()
+
+            for (i in 0 until dotCount) {
+                val angle = (2.0 * Math.PI * i / dotCount) - Math.PI / 2.0
+                val x = center.x + (outerR * cos(angle)).toFloat()
+                val y = center.y + (outerR * sin(angle)).toFloat()
+                val color = if (isActive) {
+                    if (i % 2 == 0) NothingColors.Red else NothingColors.White
+                } else {
+                    NothingColors.Dim
+                }
+                drawCircle(color = color, radius = dotRadius, center = Offset(x, y))
             }
-            drawCircle(color = color, radius = dotRadius, center = Offset(x, y))
         }
 
-        // Inner power glyph: broken circle + vertical stem
-        val innerR = this.size.minDimension * 0.22f
-        val glyphColor = if (isActive) NothingColors.White else NothingColors.Muted
-        drawArc(
-            color = glyphColor,
-            startAngle = -55f,
-            sweepAngle = 290f,
-            useCenter = false,
-            topLeft = Offset(center.x - innerR, center.y - innerR),
-            size = Size(innerR * 2, innerR * 2),
-            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-        )
-        drawLine(
-            color = if (isActive) NothingColors.Red else glyphColor,
-            start = Offset(center.x, center.y - innerR * 1.15f),
-            end = Offset(center.x, center.y - innerR * 0.1f),
-            strokeWidth = 2.2.dp.toPx(),
-            cap = StrokeCap.Round
-        )
+        // Stationary inner power glyph
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(this.size.width / 2f, this.size.height / 2f)
+            val innerR = this.size.minDimension * 0.22f
+            val glyphColor = if (isActive) NothingColors.White else NothingColors.Muted
+            drawArc(
+                color = glyphColor,
+                startAngle = -55f,
+                sweepAngle = 290f,
+                useCenter = false,
+                topLeft = Offset(center.x - innerR, center.y - innerR),
+                size = Size(innerR * 2, innerR * 2),
+                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+            )
+            drawLine(
+                color = if (isActive) NothingColors.Red else glyphColor,
+                start = Offset(center.x, center.y - innerR * 1.15f),
+                end = Offset(center.x, center.y - innerR * 0.1f),
+                strokeWidth = 2.2.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+        }
     }
 }
