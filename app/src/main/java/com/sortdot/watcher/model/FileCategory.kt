@@ -57,6 +57,12 @@ enum class FileCategory(
         extensions = setOf(
             "apk", "xapk", "apkm", "apks"
         )
+    ),
+    MISCELLANEOUS(
+        folderName = "Miscellaneous",
+        displayLabel = "MISC",
+        subtitle = "ALL OTHER FILES",
+        extensions = emptySet()
     );
 
     companion object {
@@ -73,8 +79,11 @@ enum class FileCategory(
         fun fromFileName(fileName: String): FileCategory? {
             if (isTempOrHidden(fileName)) return null
             val ext = fileName.substringAfterLast('.', "").lowercase()
-            if (ext.isEmpty()) return null
-            return entries.firstOrNull { ext in it.extensions }
+            if (ext.isNotEmpty()) {
+                val matched = entries.firstOrNull { it != MISCELLANEOUS && ext in it.extensions }
+                if (matched != null) return matched
+            }
+            return MISCELLANEOUS
         }
     }
 }

@@ -175,6 +175,21 @@ fun CategoryNothingIcon(
                     }
                 }
             }
+
+            FileCategory.MISCELLANEOUS -> {
+                // Minimalist tray + 3-dot ellipsis
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.14f, h * 0.22f),
+                    size = Size(w * 0.72f, h * 0.56f),
+                    cornerRadius = CornerRadius(3.dp.toPx()),
+                    style = stroke
+                )
+                val dotR = w * 0.06f
+                drawCircle(color = tint, radius = dotR, center = Offset(w * 0.33f, h * 0.50f))
+                drawCircle(color = accent, radius = dotR, center = Offset(w * 0.50f, h * 0.50f))
+                drawCircle(color = tint, radius = dotR, center = Offset(w * 0.67f, h * 0.50f))
+            }
         }
     }
 }

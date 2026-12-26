@@ -25,9 +25,10 @@ class FileSorterTest {
         assertEquals(FileCategory.COMPRESSED, FileCategory.fromFileName("backup.7z"))
         assertEquals(FileCategory.AUDIO, FileCategory.fromFileName("track.flac"))
         assertEquals(FileCategory.APKS, FileCategory.fromFileName("app-release.apk"))
+        assertEquals(FileCategory.MISCELLANEOUS, FileCategory.fromFileName("firmware.bin"))
+        assertEquals(FileCategory.MISCELLANEOUS, FileCategory.fromFileName("no_extension"))
         assertNull(FileCategory.fromFileName("download.crdownload"))
         assertNull(FileCategory.fromFileName(".hidden.jpg"))
-        assertNull(FileCategory.fromFileName("no_extension"))
     }
 
     @Test

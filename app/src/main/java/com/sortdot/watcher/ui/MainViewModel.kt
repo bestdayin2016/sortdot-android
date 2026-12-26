@@ -1,6 +1,7 @@
 package com.sortdot.watcher.ui
 
 import android.app.Application
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.sortdot.watcher.SortDotApp
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@Immutable
 data class SortDotUiState(
     val hasStorageAccess: Boolean = false,
     val isWatcherRunning: Boolean = false,

@@ -7,14 +7,20 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PointMode
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.sortdot.watcher.ui.theme.NothingColors
@@ -88,41 +94,78 @@ fun DotMatrixText(
     }
     val totalHeight = cellStep * rows - dotSpacing
 
-    Canvas(
-        modifier = modifier.size(width = totalWidth, height = totalHeight)
-    ) {
-        val radius = dotSize.toPx() / 2f
-        val stepPx = cellStep.toPx()
-        val charWidthPx = charWidth.toPx()
-        val charSpacingPx = charSpacing.toPx()
+    Spacer(
+        modifier = modifier
+            .size(width = totalWidth, height = totalHeight)
+            .drawWithCache {
+                val dotDiameter = dotSize.toPx()
+                val radius = dotDiameter / 2f
+                val stepPx = cellStep.toPx()
+                val charWidthPx = charWidth.toPx()
+                val charSpacingPx = charSpacing.toPx()
 
-        upper.forEachIndexed { charIndex, ch ->
-            val glyph = DotMatrixFont.glyphs[ch] ?: DotMatrixFont.glyphs[' ']!!
-            val originX = charIndex * (charWidthPx + charSpacingPx)
-            val isTrailingDot = accentLastDotColor != null &&
-                charIndex == upper.lastIndex &&
-                ch == '.'
-            val onColor = if (isTrailingDot) accentLastDotColor!! else activeColor
+                val activePoints = ArrayList<Offset>(upper.length * 16)
+                val accentPoints = ArrayList<Offset>(4)
+                val inactivePoints = if (inactiveColor != Color.Transparent) {
+                    ArrayList<Offset>(upper.length * 20)
+                } else {
+                    null
+                }
 
-            for (r in 0 until rows) {
-                val rowBits = glyph[r]
-                for (c in 0 until colsPerChar) {
-                    val isOn = rowBits[c] == '1'
-                    val color = if (isOn) onColor else inactiveColor
-                    if (color != Color.Transparent) {
-                        drawCircle(
-                            color = color,
-                            radius = radius,
-                            center = Offset(
+                upper.forEachIndexed { charIndex, ch ->
+                    val glyph = DotMatrixFont.glyphs[ch] ?: DotMatrixFont.glyphs[' ']!!
+                    val originX = charIndex * (charWidthPx + charSpacingPx)
+                    val isTrailingDot = accentLastDotColor != null &&
+                        charIndex == upper.lastIndex &&
+                        ch == '.'
+
+                    for (r in 0 until rows) {
+                        val rowBits = glyph[r]
+                        for (c in 0 until colsPerChar) {
+                            val pt = Offset(
                                 x = originX + c * stepPx + radius,
                                 y = r * stepPx + radius
                             )
+                            if (rowBits[c] == '1') {
+                                if (isTrailingDot) accentPoints.add(pt) else activePoints.add(pt)
+                            } else {
+                                inactivePoints?.add(pt)
+                            }
+                        }
+                    }
+                }
+
+                onDrawBehind {
+                    if (!inactivePoints.isNullOrEmpty()) {
+                        drawPoints(
+                            points = inactivePoints,
+                            pointMode = PointMode.Points,
+                            color = inactiveColor,
+                            strokeWidth = dotDiameter,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                    if (activePoints.isNotEmpty()) {
+                        drawPoints(
+                            points = activePoints,
+                            pointMode = PointMode.Points,
+                            color = activeColor,
+                            strokeWidth = dotDiameter,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                    if (accentLastDotColor != null && accentPoints.isNotEmpty()) {
+                        drawPoints(
+                            points = accentPoints,
+                            pointMode = PointMode.Points,
+                            color = accentLastDotColor,
+                            strokeWidth = dotDiameter,
+                            cap = StrokeCap.Round
                         )
                     }
                 }
             }
-        }
-    }
+    )
 }
 
 @Composable
@@ -130,20 +173,34 @@ fun DotDivider(
     modifier: Modifier = Modifier,
     color: Color = NothingColors.BorderStrong
 ) {
-    Canvas(
+    Spacer(
         modifier = modifier
             .fillMaxWidth()
             .height(2.dp)
-    ) {
-        val step = 7.dp.toPx()
-        val radius = 1.dp.toPx()
-        var x = radius
-        val y = size.height / 2f
-        while (x < size.width) {
-            drawCircle(color = color, radius = radius, center = Offset(x, y))
-            x += step
-        }
-    }
+            .drawWithCache {
+                val step = 7.dp.toPx()
+                val diameter = 2.dp.toPx()
+                val radius = diameter / 2f
+                val y = size.height / 2f
+                val points = ArrayList<Offset>((size.width / step).toInt() + 1)
+                var x = radius
+                while (x < size.width) {
+                    points.add(Offset(x, y))
+                    x += step
+                }
+                onDrawBehind {
+                    if (points.isNotEmpty()) {
+                        drawPoints(
+                            points = points,
+                            pointMode = PointMode.Points,
+                            color = color,
+                            strokeWidth = diameter,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+            }
+    )
 }
 
 @Composable
@@ -151,19 +208,35 @@ fun DotGridBackground(
     modifier: Modifier = Modifier,
     dotColor: Color = Color(0xFF1A1A1A)
 ) {
-    Canvas(modifier = modifier) {
-        val step = 12.dp.toPx()
-        val radius = 1.dp.toPx()
-        var y = step / 2f
-        while (y < size.height) {
-            var x = step / 2f
-            while (x < size.width) {
-                drawCircle(color = dotColor, radius = radius, center = Offset(x, y))
-                x += step
+    Box(
+        modifier = modifier.drawWithCache {
+            val step = 12.dp.toPx()
+            val diameter = 2.dp.toPx()
+            val points = ArrayList<Offset>(
+                ((size.width / step).toInt() + 1) * ((size.height / step).toInt() + 1)
+            )
+            var y = step / 2f
+            while (y < size.height) {
+                var x = step / 2f
+                while (x < size.width) {
+                    points.add(Offset(x, y))
+                    x += step
+                }
+                y += step
             }
-            y += step
+            onDrawBehind {
+                if (points.isNotEmpty()) {
+                    drawPoints(
+                        points = points,
+                        pointMode = PointMode.Points,
+                        color = dotColor,
+                        strokeWidth = diameter,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
         }
-    }
+    )
 }
 
 @Composable
@@ -171,10 +244,20 @@ fun PulsingStatusDot(
     isActive: Boolean,
     modifier: Modifier = Modifier
 ) {
+    if (!isActive) {
+        Canvas(modifier = modifier.size(10.dp)) {
+            drawCircle(
+                color = NothingColors.Dim,
+                radius = size.minDimension / 2f
+            )
+        }
+        return
+    }
+
     val transition = rememberInfiniteTransition(label = "status_dot")
     val alpha by transition.animateFloat(
-        initialValue = if (isActive) 1f else 0.4f,
-        targetValue = if (isActive) 0.35f else 0.4f,
+        initialValue = 1f,
+        targetValue = 0.35f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
@@ -182,14 +265,13 @@ fun PulsingStatusDot(
         label = "dot_alpha"
     )
 
-    Canvas(modifier = modifier.size(10.dp)) {
-        val color = if (isActive) {
-            NothingColors.Red.copy(alpha = alpha)
-        } else {
-            NothingColors.Dim
-        }
+    Canvas(
+        modifier = modifier
+            .size(10.dp)
+            .graphicsLayer { this.alpha = alpha }
+    ) {
         drawCircle(
-            color = color,
+            color = NothingColors.Red,
             radius = size.minDimension / 2f
         )
     }

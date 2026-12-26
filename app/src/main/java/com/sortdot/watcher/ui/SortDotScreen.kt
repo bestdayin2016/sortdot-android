@@ -28,6 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +48,8 @@ import com.sortdot.watcher.ui.components.PulsingStatusDot
 import com.sortdot.watcher.ui.theme.NothingColors
 import kotlinx.coroutines.delay
 import java.util.Locale
+
+private val CATEGORY_ROWS = FileCategory.entries.chunked(2)
 
 @Composable
 fun SortDotScreen(
@@ -76,22 +79,22 @@ fun SortDotScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Top Header
-            item {
+            item(key = "header", contentType = "header") {
                 TopHeader(isWatcherRunning = state.isWatcherRunning)
             }
 
             // Storage Permission Banner
             if (!state.hasStorageAccess) {
-                item {
+                item(key = "permission", contentType = "permission") {
                     PermissionCard(onRequestClick = onRequestStoragePermission)
                 }
             }
 
             // Hero Watcher Control Card
-            item {
+            item(key = "hero", contentType = "hero") {
                 WatcherHeroCard(
                     state = state,
                     onToggleWatcher = onToggleWatcher,
@@ -101,24 +104,42 @@ fun SortDotScreen(
             }
 
             // Categories Section Header
-            item {
+            item(key = "categories_header", contentType = "section") {
+                Spacer(modifier = Modifier.height(4.dp))
                 SectionHeader(
                     title = "CATEGORIES",
                     trailing = "${state.enabledCategories.size}/${FileCategory.entries.size} ON"
                 )
             }
 
-            // 2-Column Category Grid
-            item {
-                CategoryGrid(
-                    enabledCategories = state.enabledCategories,
-                    categoryCounts = state.categoryCounts,
-                    onToggleCategory = onToggleCategory
-                )
+            // 2-Column Category Grid (flattened into LazyColumn rows)
+            items(
+                items = CATEGORY_ROWS,
+                key = { row -> row.joinToString("_") { it.name } },
+                contentType = { "category_row" }
+            ) { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    rowItems.forEach { category ->
+                        CategoryCard(
+                            category = category,
+                            enabled = category in state.enabledCategories,
+                            count = state.categoryCounts[category] ?: 0,
+                            onClick = { onToggleCategory(category) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (rowItems.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
             }
 
             // Recent Activity Section
-            item {
+            item(key = "activity_header", contentType = "section") {
+                Spacer(modifier = Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -147,13 +168,14 @@ fun SortDotScreen(
             }
 
             if (state.recentEvents.isEmpty()) {
-                item {
+                item(key = "empty_activity", contentType = "empty") {
                     EmptyActivityCard()
                 }
             } else {
                 items(
                     items = state.recentEvents,
-                    key = { it.id }
+                    key = { it.id },
+                    contentType = { "activity_row" }
                 ) { event ->
                     ActivityRow(
                         event = event,
@@ -162,7 +184,7 @@ fun SortDotScreen(
                 }
             }
 
-            item {
+            item(key = "bottom_spacer", contentType = "spacer") {
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
@@ -445,38 +467,6 @@ private fun WatcherHeroCard(
 }
 
 @Composable
-private fun CategoryGrid(
-    enabledCategories: Set<FileCategory>,
-    categoryCounts: Map<FileCategory, Int>,
-    onToggleCategory: (FileCategory) -> Unit
-) {
-    val rows = FileCategory.entries.chunked(2)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        rows.forEach { rowItems ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                rowItems.forEach { category ->
-                    val enabled = category in enabledCategories
-                    val count = categoryCounts[category] ?: 0
-                    CategoryCard(
-                        category = category,
-                        enabled = enabled,
-                        count = count,
-                        onClick = { onToggleCategory(category) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                if (rowItems.size == 1) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun CategoryCard(
     category: FileCategory,
     enabled: Boolean,
@@ -669,6 +659,9 @@ private fun ActivityRow(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
+                val subtitle = remember(event.category, event.sizeBytes, event.timestampMillis) {
+                    "-> /${event.category.folderName} · ${formatBytes(event.sizeBytes)} · ${formatRelativeTime(event.timestampMillis)}"
+                }
                 Text(
                     text = event.fileName,
                     fontFamily = FontFamily.Monospace,
@@ -678,7 +671,7 @@ private fun ActivityRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "-> /${event.category.folderName} · ${formatBytes(event.sizeBytes)} · ${formatRelativeTime(event.timestampMillis)}",
+                    text = subtitle,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
                     color = NothingColors.Muted,
